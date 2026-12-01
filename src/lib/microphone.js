@@ -154,7 +154,6 @@ function calculateMedian(values) {
  *   音の高さが分かるたびに呼ばれる関数。周波数（Hz）が渡される。音が出ていないときは null が渡される
  *   （ステップD：2つ目に音量（RMS。0 に近いほど静か）、3つ目に、なめらかにする前のその回の周波数（検出できないときは null）も渡す。
  *    リズムの判定で、音の出だしを見つけるのに使う。1つ目だけを受け取る使い方は、今までどおり動く）
- *   （2026/11/23：4つ目に、その回の値を1オクターブ上に直したかどうか（true：直した）も渡す。判定の記録に使う）
  */
 export async function startMicrophone(onPitch) {
   // すでに動いていた場合は、いったん止める
@@ -280,13 +279,11 @@ function update() {
   // 1オクターブ下と測り間違えたときに直す（2026/11/23 追加）
   //   目標が分かっていて、測った高さが目標の約1オクターブ下で、上の候補が目標に近いときだけ、上の候補を採る
   //   （なめらかにする前に直すので、なめらかにした値も、1オクターブ下に引っぱられなくなる）
-  let octaveFixed = false;
   if (detected !== null && pitchTarget !== null && result.upperFrequency !== null) {
     const isOctaveBelow = Math.abs(centsBetween(detected, pitchTarget / 2)) <= OCTAVE_FIX_CENTS;
     const isUpperNearTarget = Math.abs(centsBetween(result.upperFrequency, pitchTarget)) <= OCTAVE_FIX_CENTS;
     if (isOctaveBelow && isUpperNearTarget) {
       detected = result.upperFrequency;
-      octaveFixed = true;
     }
   }
 
@@ -297,7 +294,7 @@ function update() {
     // 検出できなかったとき：ためた値を消して、「音が出ていない」と伝える
     // （ステップD：音量と、なめらかにする前の値（null）も一緒に伝える）
     history = [];
-    listener(null, rms, null, false);
+    listener(null, rms, null);
   } else {
     // 検出できたとき：検出値を配列の最後に追加する
     history.push(detected);
@@ -309,8 +306,7 @@ function update() {
 
     // ためた値の中央値を伝える
     // （ステップD：音量と、なめらかにする前のその回の値も一緒に伝える）
-    // （2026/11/23：1オクターブ上に直したかどうかも伝える）
-    listener(calculateMedian(history), rms, detected, octaveFixed);
+    listener(calculateMedian(history), rms, detected);
   }
 
   // 次の描画のタイミングで、もう一度この関数を呼ぶ
