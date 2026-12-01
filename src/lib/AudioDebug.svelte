@@ -6,10 +6,15 @@
   ・押すと、記録の一覧（新しいものが上）と［読み込み直す］ボタンを出す
     （ホーム画面に追加したアプリでは、ブラウザの再読み込みボタンがないため）
   ・記録の中身は audioDebug.js が集めている
+  ・（2026/12/01 追加）［テスト音］ボタン：お手本の音と同じ仕組みでラ（440Hz）を0.5秒鳴らし、
+    「鳴らした」と「時計が進んでいるか」を記録に残す
+  ・（2026/12/01 追加）［記録を消す］ボタン：端末に保存した記録も含めて消す
+    （記録は端末に保存されるようになったので、読み込み直しても消えない）
 -->
 <script>
   import { onMount } from "svelte";
-  import { audioStates, audioLog, subscribeAudioLog } from "#lib/audioDebug.js";
+  import { audioStates, audioLog, subscribeAudioLog, clearAudioLog } from "#lib/audioDebug.js";
+  import { playTestTone } from "#lib/audio.js"; // 【仮】テスト音を鳴らす（2026/12/01 追加）
 
   // 今の状態の一覧（[{ label, state }, ...]）
   let states = $state([]);
@@ -49,6 +54,10 @@
     <div class="panel">
       <div class="head">
         <strong>音の記録（仮）</strong>
+        <!-- 【仮】テスト音（2026/12/01 追加）。ボタンを押した処理の中で鳴らすので、ブラウザの決まりにも合う -->
+        <button onclick={() => playTestTone()}>テスト音</button>
+        <!-- 【仮】記録を消す（2026/12/01 追加） -->
+        <button onclick={() => clearAudioLog()}>記録を消す</button>
         <button onclick={() => location.reload()}>読み込み直す</button>
         <button onclick={() => (open = false)}>閉じる</button>
       </div>
@@ -113,12 +122,13 @@
   }
   .head {
     display: flex;
+    flex-wrap: wrap; /* ボタンが増えたので、入りきらないときは折り返す（2026/12/01） */
     gap: 6px;
     align-items: center;
     margin-bottom: 4px;
   }
   .head strong {
-    flex: 1;
+    flex: 1 0 100%; /* 見出しは1行使い、ボタンはその下に並べる（2026/12/01） */
   }
   .head button {
     font-size: 11px;

@@ -23,7 +23,7 @@
 // （ステップD：音の大きさ（RMS）を計算する関数も読み込む）
 // （2026/11/23：1オクターブ上の候補も受け取れる detectPitchWithCandidate に変えた）
 import { detectPitchWithCandidate, calculateRms } from "./pitch.js";
-import { watchAudioContext, logResume } from "./audioDebug.js"; // 【仮】音が鳴らなくなる原因を調べる記録
+import { watchAudioContext, logResume, logAudioSession } from "./audioDebug.js"; // 【仮】音が鳴らなくなる原因を調べる記録（2026/12/01：iPad の音の設定の記録も追加）
 
 // ===== マイクの音を調べるための設定値 =====
 
@@ -171,6 +171,9 @@ export async function startMicrophone(onPitch) {
 
   // 音を扱う土台を、許可を待つ「前」に作る（ボタンを押した瞬間の処理の中で作るため）（iPad で音を拾わないのを直した手直し）
   // resume：一時停止の状態で作られたときに、再開を頼む（ここもボタンを押した瞬間の処理の中なので、iPad でも再開できる）
+  // 【仮】マイクを始める前の、iPad の音の設定を記録する（2026/12/01 追加）
+  logAudioSession("マイク", "始める前");
+
   const context = new AudioContext();
   watchAudioContext(context, "マイク"); // 【仮】状態の変化を記録する
   if (context.state === "suspended") {
@@ -252,6 +255,9 @@ export async function startMicrophone(onPitch) {
 
   // 結果を伝える先の関数を覚えておく
   listener = onPitch;
+
+  // 【仮】マイクを始めたあとの、iPad の音の設定を記録する（2026/12/01 追加）
+  logAudioSession("マイク", "始めたあと");
 
   // 繰り返し処理を始める
   update();
@@ -353,6 +359,10 @@ export function stopMicrophone() {
   if (audioContext !== null) {
     audioContext.close();
     audioContext = null;
+
+    // 【仮】マイクを止めたあとの、iPad の音の設定を記録する（2026/12/01 追加）
+    // （マイクを使っていないときにも stopMicrophone は呼ばれるので、実際に止めたときだけ記録する）
+    logAudioSession("マイク", "止めたあと");
   }
 
   // 残りの部品を初期状態に戻す

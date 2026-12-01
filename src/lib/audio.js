@@ -1,5 +1,5 @@
 // 【仮】音が突然鳴らなくなる原因を調べるための記録（原因がわかったら消す）
-import { watchAudioContext, logResume, logPlayWhileStopped } from "./audioDebug.js";
+import { watchAudioContext, logResume, logPlayWhileStopped, logPlay } from "./audioDebug.js"; // 【仮】2026/12/01：鳴らしたことと時計の進み（logPlay）も記録する
 
 // ===== 音を鳴らすための設定値 =====
 
@@ -141,6 +141,9 @@ export function playTone(frequency, duration = 0.8) {
   oscillator.start(now);
   oscillator.stop(now + duration);
 
+  // 【仮】鳴らしたことと、0.5秒後に時計が進んでいるかを記録する
+  logPlay(context, "再生", "お手本の音");
+
   // 今鳴っている音として覚えておく
   currentOscillator = oscillator;
   currentGain = gain;
@@ -198,6 +201,9 @@ export function playChime(frequencies) {
     oscillator.start(startTime);
     oscillator.stop(endTime);
   });
+
+  // 【仮】鳴らしたことと、0.5秒後に時計が進んでいるかを記録する
+  logPlay(context, "再生", "合図");
 }
 
 // ===== メトロノームの音に関する設定値 =====
@@ -241,6 +247,9 @@ export function playClick() {
   // 今すぐ鳴らしはじめて、決めた長さで止める
   oscillator.start(now);
   oscillator.stop(now + CLICK_DURATION);
+
+  // 【仮】鳴らしたことと、0.5秒後に時計が進んでいるかを記録する（1秒に1回まで）
+  logPlay(context, "再生", "メトロノーム");
 }
 
 // ===== メトロノームのページで使う、時刻を決めて鳴らす音 =====
@@ -290,6 +299,9 @@ export function scheduleClick(time, isAccent) {
   // 決めた時刻に鳴らしはじめて、決めた長さで止める予約をする
   oscillator.start(time);
   oscillator.stop(time + CLICK_DURATION);
+
+  // 【仮】予約したことと、0.5秒後に時計が進んでいるかを記録する（1秒に1回まで）
+  logPlay(context, "再生", "メトロノーム（予約）");
 }
 
 // ===== 音を出せる状態かどうか =====
@@ -372,6 +384,9 @@ export function startVoice(frequency, maxSeconds) {
   oscillator.start(now);
   oscillator.stop(now + maxSeconds);
 
+  // 【仮】鳴らしたことと、0.5秒後に時計が進んでいるかを記録する（1秒に1回まで）
+  logPlay(context, "再生", "重音・楽譜の音");
+
   return { oscillator: oscillator, gain: gain, startTime: now };
 }
 
@@ -398,4 +413,19 @@ export function stopVoice(voice, minSeconds = 0) {
 
   // 音量が十分に下がったころに、音を作る部品を止める
   voice.oscillator.stop(stopTime + VOICE_STOP_DELAY);
+}
+
+// ===== 【仮】音が鳴らなくなる原因を調べるためのテスト音（原因がわかったら消す） =====
+
+/**
+ * 【仮】テスト音を鳴らす関数（2026/12/01 追加）
+ * 音の記録の［テスト音］ボタンから呼ぶ。ラ（440Hz）を0.5秒だけ鳴らす。
+ * お手本の音と同じ仕組みで鳴らすので、「お手本の音が出ない」ときと同じ条件で試せる。
+ * 記録には「鳴らした：テスト音」と、0.5秒後の時計の進みが残る。
+ */
+export function playTestTone() {
+  // 鳴らす部分は playTone と同じ。記録の種類だけ「テスト音」にしたいので、先にテスト音として記録する
+  const context = getAudioContext();
+  logPlay(context, "再生", "テスト音");
+  playTone(440, 0.5);
 }

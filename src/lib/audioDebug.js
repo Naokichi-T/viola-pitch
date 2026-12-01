@@ -8,20 +8,40 @@
 //   ・音を鳴らそうとしたときに、仕組みが動いていなかった（そのときの状態）
 //   ・再開（resume）を頼んだ・うまくいった・失敗した
 //   ・画面が隠れた・表示された（アプリの切り替え・画面ロックなど）
+//   （2026/12/01 追加）
+//   ・音を鳴らしたこと（種類・状態・仕組みの中の時計）。同じ種類は1秒に1回まで
+//   ・鳴らした0.5秒後に、仕組みの中の時計が進んでいるか（止まっていたら、状態が running でも音は出ない）
+//   ・iPad の音の設定（navigator.audioSession の type と state）。マイクの開始・停止の前後と、変わったとき
+//   ・ページを開いたこと（読み込み直し・アプリの開き直しの区切りがわかるように）
 //
 // 【使い方】
 //   ・AudioContext を作ったら watchAudioContext(仕組み, "再生") のように呼ぶ
+//   ・音を鳴らしたら logPlay(仕組み, "再生", "お手本の音") のように呼ぶ
+//   ・iPad の音の設定を残したいところで logAudioSession("マイク", "始める前") のように呼ぶ
 //   ・ほかに残したいことがあれば logAudio("再生", "文") で残す
 //   ・画面には AudioDebug.svelte が、今の状態と記録の一覧を出す
 //
-// 記録は新しいものから AUDIO_LOG_MAX 件だけ残す（アプリを閉じると消える）
+// 記録は新しいものから AUDIO_LOG_MAX 件だけ残す。
+// （2026/12/01 変更）記録は端末に保存するので、読み込み直しやアプリを閉じても消えない
 // ==========================================================
 
-// 残しておく記録の数
-const AUDIO_LOG_MAX = 40;
+// 残しておく記録の数（端末に保存して前の分も残すようにしたので、40件から増やした）
+const AUDIO_LOG_MAX = 150;
 
-// 記録の一覧（新しいものが前）：[{ time: "18:51:03", label: "再生", text: "running → interrupted" }, ...]
-let entries = [];
+// 記録を端末に保存するときの名前（localStorage のキー）
+const STORAGE_KEY = "audioDebugLog";
+
+// 同じ種類の「鳴らした」記録を残す間隔（ミリ秒）。メトロノームなどで記録があふれないようにする
+const PLAY_LOG_INTERVAL_MS = 1000;
+
+// 鳴らしてから、仕組みの中の時計をもう一度見るまでの時間（ミリ秒）
+const CLOCK_CHECK_DELAY_MS = 500;
+
+// 時計が「進んでいる」とみなす、進んだ量の下限（秒）。0.5秒待って0.1秒も進んでいなければ「止まっている」とする
+const CLOCK_MIN_ADVANCE = 0.1;
+
+// 記録の一覧（新しいものが前）：[{ time: "12/01 18:51:03", label: "再生", text: "running → interrupted" }, ...]
+let entries = loadEntries();
 
 // 見張っている仕組みの一覧（名前 → AudioContext）。今の状態を画面に出すため
 const contexts = new Map();
@@ -29,14 +49,46 @@ const contexts = new Map();
 // 記録が増えたときに知らせる相手（画面の部品）の一覧
 const listeners = new Set();
 
+// 種類ごとに、最後に「鳴らした」を記録した時刻（ミリ秒）：{ "お手本の音": 1733030000000, ... }
+const lastPlayLogTime = {};
+
+// ----------------------------------------------------------
+// 関数：loadEntries
+// 端末に保存してある記録を読み出す（前に開いていたときの記録）
+// 保存がない・読めないとき・サーバーで動いているときは、空の一覧を返す
+// ----------------------------------------------------------
+function loadEntries() {
+  if (typeof localStorage === "undefined") return [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+// ----------------------------------------------------------
+// 関数：saveEntries
+// 記録の一覧を端末に保存する（保存できなくても、アプリは止めない）
+// ----------------------------------------------------------
+function saveEntries() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // 保存できない端末・設定のときは、その回の記録は画面の中だけに残す
+  }
+}
+
 // ----------------------------------------------------------
 // 関数：nowText
-// 今の時刻を「時:分:秒」の文字にする（例："18:51:03"）
+// 今の日時を「月/日 時:分:秒」の文字にする（例："12/01 18:51:03"）
+// （2026/12/01 変更）記録が日をまたいで残るようになったので、月日も入れた
 // ----------------------------------------------------------
 function nowText() {
   const now = new Date();
   const two = (n) => String(n).padStart(2, "0");
-  return `${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`;
+  return `${two(now.getMonth() + 1)}/${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`;
 }
 
 // ----------------------------------------------------------
@@ -49,14 +101,25 @@ function notify() {
 
 // ----------------------------------------------------------
 // 関数：logAudio
-// 記録を1つ残す
+// 記録を1つ残す（端末にも保存する）
 //   label … どの仕組みのことか（"再生"・"マイク"・"画面" など）
 //   text  … 残す文
 // ----------------------------------------------------------
 export function logAudio(label, text) {
   entries = [{ time: nowText(), label: label, text: text }, ...entries].slice(0, AUDIO_LOG_MAX);
+  saveEntries();
   // 開発中にパソコンで見るときのために、コンソールにも出す
   console.log(`[音の記録] ${label}：${text}`);
+  notify();
+}
+
+// ----------------------------------------------------------
+// 関数：clearAudioLog
+// 記録をすべて消す（端末に保存した分も消す）（2026/12/01 追加）
+// ----------------------------------------------------------
+export function clearAudioLog() {
+  entries = [];
+  saveEntries();
   notify();
 }
 
@@ -104,6 +167,54 @@ export function logPlayWhileStopped(context, label) {
 }
 
 // ----------------------------------------------------------
+// 関数：logPlay（2026/12/01 追加）
+// 音を鳴らしたことを記録し、0.5秒後に仕組みの中の時計が進んでいるかも記録する
+// 同じ種類は1秒に1回まで（メトロノームなどで記録があふれないように）
+//   context … 鳴らすのに使った AudioContext
+//   label   … 名前（"再生" など）
+//   kind    … 鳴らした音の種類（"お手本の音"・"合図"・"メトロノーム"・"重音"・"テスト音" など）
+// ----------------------------------------------------------
+export function logPlay(context, label, kind) {
+  // 同じ種類を1秒以内に記録していたら、今回は記録しない
+  const nowMs = Date.now();
+  if (lastPlayLogTime[kind] !== undefined && nowMs - lastPlayLogTime[kind] < PLAY_LOG_INTERVAL_MS) return;
+  lastPlayLogTime[kind] = nowMs;
+
+  // 鳴らした時点の、仕組みの中の時計（秒）
+  const startClock = context.currentTime;
+  logAudio(label, `鳴らした：${kind}（状態：${context.state}・時計 ${startClock.toFixed(2)}秒）`);
+
+  // 0.5秒後に時計をもう一度見て、進んだ量を記録する
+  setTimeout(() => {
+    const advance = context.currentTime - startClock;
+    const result = advance >= CLOCK_MIN_ADVANCE ? "進んでいる" : "止まっている";
+    logAudio(label, `時計：${result}（0.5秒で +${advance.toFixed(2)}秒・状態：${context.state}）`);
+  }, CLOCK_CHECK_DELAY_MS);
+}
+
+// ----------------------------------------------------------
+// 関数：audioSessionText（2026/12/01 追加）
+// iPad の音の設定（navigator.audioSession）を文字にする
+// audioSession は iPad・iPhone の Safari（17以降）にだけある。ないときは「なし」と返す
+//   type  … auto（おまかせ）／playback（再生用）／play-and-record（再生と録音）など
+//   state … active（使っている）／inactive（使っていない）／interrupted（中断された）
+// ----------------------------------------------------------
+function audioSessionText() {
+  if (typeof navigator === "undefined" || !navigator.audioSession) return "audioSession なし";
+  return `type：${navigator.audioSession.type}・state：${navigator.audioSession.state}`;
+}
+
+// ----------------------------------------------------------
+// 関数：logAudioSession（2026/12/01 追加）
+// iPad の音の設定を記録する（マイクの開始・停止の前後で呼ぶ）
+//   label … 名前（"マイク" など）
+//   when  … いつのことか（"始める前"・"止めたあと" など）
+// ----------------------------------------------------------
+export function logAudioSession(label, when) {
+  logAudio(label, `音の設定（${when}）：${audioSessionText()}`);
+}
+
+// ----------------------------------------------------------
 // 関数：audioStates
 // 見張っている仕組みの、今の状態の一覧を返す（画面に出す用）
 // 閉じた仕組み（マイクを止めたあとの "マイク" など）は、もう使っていないので出さない
@@ -133,12 +244,22 @@ export function subscribeAudioLog(listener) {
 }
 
 // ----------------------------------------------------------
-// 画面が隠れた・表示されたことも記録する（アプリの切り替え・画面ロックのあとに止まるかを見るため）
-// （ブラウザの中で動いているときだけ。サーバーで動くときは document がない）
+// ブラウザの中で動いているときだけ行うこと（サーバーで動くときは document がない）
 // ----------------------------------------------------------
 if (typeof document !== "undefined") {
+  // ページを開いたことを記録する（読み込み直し・アプリの開き直しの区切りになる）（2026/12/01 追加）
+  logAudio("画面", `ページを開いた（音の設定：${audioSessionText()}）`);
+
+  // 画面が隠れた・表示されたことも記録する（アプリの切り替え・画面ロックのあとに止まるかを見るため）
   document.addEventListener("visibilitychange", () => {
     logAudio("画面", document.visibilityState === "visible" ? "表示された" : "隠れた");
     notify();
   });
+
+  // iPad の音の設定が変わったときも記録する（中断された・使わなくなった など）（2026/12/01 追加）
+  if (navigator.audioSession) {
+    navigator.audioSession.addEventListener("statechange", () => {
+      logAudio("音の設定", `変わった：${audioSessionText()}`);
+    });
+  }
 }
