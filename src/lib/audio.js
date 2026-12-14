@@ -572,7 +572,44 @@ export function stopVoice(voice, minSeconds = 0) {
   }
 }
 
-// ===== 【仮】音が鳴らなくなる原因を調べるためのテスト音（原因がわかったら消す） =====
+// ===== iPad・iPhone の「音の設定」（audioSession）を切り替える（2026/12/14 追加） =====
+
+/**
+ * 音の設定（navigator.audioSession.type）を切り替える関数（2026/12/14 追加）
+ * iPad の Safari は、マイクを使ったあとに音の設定が「再生と録音（play-and-record）」のまま残り、
+ * 音が小さくなったり出なくなったりすることがある。そのため、
+ *   ・マイクを始める前：play-and-record にする
+ *   ・マイクを止めたあと：playback（再生用）に戻す
+ * という使い方をする。playback は、マナーモードでも Web Audio の音が出るようになる設定でもある。
+ * audioSession がない端末（パソコン・Android など）では、何もしないで false を返す。
+ * 切り替えの前後は、音の記録に残す。
+ * @param {"auto"|"playback"|"play-and-record"|"ambient"|"transient"|"transient-solo"} type - 切り替えたい種類
+ * @param {string} reason - 記録に残す理由の文
+ * @returns {boolean} 切り替えを試せたら true、audioSession がない・失敗したら false
+ */
+export function setAudioSessionType(type, reason) {
+  // audioSession がない端末では何もしない
+  if (typeof navigator === "undefined" || !navigator.audioSession) {
+    logAudio("音の設定", `切り替えできない（${reason}）：audioSession なし`); // 【仮】
+    return false;
+  }
+
+  // 切り替える前の種類（記録用）
+  const before = navigator.audioSession.type;
+
+  try {
+    navigator.audioSession.type = type;
+  } catch (error) {
+    // 切り替えに失敗しても、アプリは止めない
+    logAudio("音の設定", `切り替え失敗（${reason}）：${error?.name ?? error}`); // 【仮】
+    return false;
+  }
+
+  logAudio("音の設定", `type：${before} → ${navigator.audioSession.type}（${reason}）`); // 【仮】
+  return true;
+}
+
+// ===== 【仮】音が鳴らなくなる原因を調べるためのテスト音・調べる用の操作（原因がわかったら消す） =====
 
 /**
  * 【仮】テスト音を鳴らす関数（2026/12/01 追加）
@@ -585,4 +622,95 @@ export function playTestTone() {
   const context = getAudioContext();
   logPlay(context, "再生", "テスト音");
   playTone(440, 0.5);
+}
+
+/**
+ * 【仮】音の設定を playback にしてから、テスト音を鳴らす関数（2026/12/14 追加）
+ * 音が出なくなったときに、「音の設定が原因か」を調べるためのボタン用。
+ * これで音が出るようになれば、原因は端末の音の設定（マイクを使ったあとに残る設定など）と分かる。
+ */
+export function debugSwitchToPlayback() {
+  setAudioSessionType("playback", "手動：再生用に切替");
+  playTestTone();
+}
+
+/**
+ * 【仮】音の仕組み（AudioContext）を作り直してから、テスト音を鳴らす関数（2026/12/14 追加）
+ * 音が出なくなったときに、「今の仕組みだけの問題か」を調べるためのボタン用。
+ * これで音が出るようになれば、原因は今の仕組み（長く使っている AudioContext）にある。
+ */
+export function debugRebuildAndPlay() {
+  // まだ作っていないときのために、土台を用意してから作り直す（ボタンを押した処理の中なので、そのまま動きはじめる）
+  getAudioContext();
+  rebuildAudioContext("手動（作り直すボタン）");
+  playTestTone();
+}
+
+/**
+ * 【仮】ラ（440Hz）の短い音の WAV データを作り、再生できる URL にして返す関数（2026/12/14 追加）
+ * audio 要素で鳴らすテスト用。最初と最後に音量をなだらかに変えて、雑音が出ないようにしてある。
+ * @param {number} frequency - 音の高さ（Hz）
+ * @param {number} seconds - 長さ（秒）
+ * @returns {string} 再生に使える URL（使い終わったら URL.revokeObjectURL で片付ける）
+ */
+function makeBeepWavUrl(frequency, seconds) {
+  const sampleRate = 22050;
+  const count = Math.floor(sampleRate * seconds);
+
+  // WAV ファイル：44バイトの見出し + 16ビットの音のデータ
+  const buffer = new ArrayBuffer(44 + count * 2);
+  const view = new DataView(buffer);
+
+  // 見出しに文字を書き込むための小さな関数
+  const writeText = (offset, text) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+
+  // ----- WAV の見出し（モノラル・16ビット） -----
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + count * 2, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // 形式：PCM
+  view.setUint16(22, 1, true); // チャンネル数：1（モノラル）
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, count * 2, true);
+
+  // ----- 音のデータ（正弦波） -----
+  for (let i = 0; i < count; i++) {
+    // 出はじめ 0.01秒で音量を上げ、終わりの 0.05秒で下げる
+    const fade = Math.min(1, i / (sampleRate * 0.01), (count - i) / (sampleRate * 0.05));
+    const sample = Math.sin((2 * Math.PI * frequency * i) / sampleRate) * 0.3 * fade;
+    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+  }
+
+  return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+}
+
+/**
+ * 【仮】audio 要素（Web Audio とは別の経路）で、短い音を鳴らす関数（2026/12/14 追加）
+ * 音が出なくなったときに、「Web Audio の出口だけの問題か」を調べるためのボタン用。
+ * これだけ音が出るなら、原因は Web Audio の出力の経路にある。
+ * 鳴らせたか・失敗したかは、音の記録に残る。
+ */
+export function debugPlayWithAudioElement() {
+  const url = makeBeepWavUrl(440, 0.5);
+  const element = new Audio(url);
+
+  // 鳴り終わったら、作ったデータを片付ける
+  element.onended = () => URL.revokeObjectURL(url);
+
+  // play は結果を Promise で返す。開始できたか・できなかったかを記録する
+  element
+    .play()
+    .then(() => logAudio("再生", "audio要素で鳴らした：開始できた"))
+    .catch((error) => {
+      logAudio("再生", `audio要素で鳴らした：失敗（${error?.name ?? error}）`);
+      URL.revokeObjectURL(url);
+    });
 }

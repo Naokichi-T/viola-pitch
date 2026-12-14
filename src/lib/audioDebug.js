@@ -13,6 +13,9 @@
 //   ・鳴らした0.5秒後に、仕組みの中の時計が進んでいるか（止まっていたら、状態が running でも音は出ない）
 //   ・iPad の音の設定（navigator.audioSession の type と state）。マイクの開始・停止の前後と、変わったとき
 //   ・ページを開いたこと（読み込み直し・アプリの開き直しの区切りがわかるように）
+//   （2026/12/14 追加）
+//   ・「鳴らした」の記録に、サンプルレート・出力の遅れ・音の設定の種類（audioSession.type）も入れた
+//   ・音の設定を切り替えたこと（audio.js の setAudioSessionType が、前→後を記録する）
 //
 // 【使い方】
 //   ・AudioContext を作ったら watchAudioContext(仕組み, "再生") のように呼ぶ
@@ -182,7 +185,12 @@ export function logPlay(context, label, kind) {
 
   // 鳴らした時点の、仕組みの中の時計（秒）
   const startClock = context.currentTime;
-  logAudio(label, `鳴らした：${kind}（状態：${context.state}・時計 ${startClock.toFixed(2)}秒）`);
+
+  // （2026/12/14 追加）音が出ないとき、出口の様子も調べられるように残す
+  //   サンプルレート・出力の遅れ（outputLatency。取れない端末は「なし」）・音の設定の種類（audioSession.type）
+  const latency = typeof context.outputLatency === "number" ? context.outputLatency.toFixed(3) : "なし";
+  const sessionType = typeof navigator !== "undefined" && navigator.audioSession ? navigator.audioSession.type : "なし";
+  logAudio(label, `鳴らした：${kind}（状態：${context.state}・時計 ${startClock.toFixed(2)}秒・${context.sampleRate}Hz・出力の遅れ ${latency}・音の設定 ${sessionType}）`);
 
   // 0.5秒後に時計をもう一度見て、進んだ量を記録する
   setTimeout(() => {

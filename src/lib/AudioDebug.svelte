@@ -8,13 +8,18 @@
   ・記録の中身は audioDebug.js が集めている
   ・（2026/12/01 追加）［テスト音］ボタン：お手本の音と同じ仕組みでラ（440Hz）を0.5秒鳴らし、
     「鳴らした」と「時計が進んでいるか」を記録に残す
+  ・（2026/12/14 追加）音が出ないときに原因を調べる3つのボタン
+      ［再生用に切替］：音の設定（audioSession.type）を playback にして、テスト音を鳴らす
+      ［作り直す］：音の仕組み（AudioContext）を作り直して、テスト音を鳴らす
+      ［audioで鳴らす］：audio 要素（Web Audio とは別の経路）で短い音を鳴らす
   ・（2026/12/01 追加）［記録を消す］ボタン：端末に保存した記録も含めて消す
     （記録は端末に保存されるようになったので、読み込み直しても消えない）
 -->
 <script>
   import { onMount } from "svelte";
   import { audioStates, audioLog, subscribeAudioLog, clearAudioLog } from "#lib/audioDebug.js";
-  import { playTestTone } from "#lib/audio.js"; // 【仮】テスト音を鳴らす（2026/12/01 追加）
+  // 【仮】テスト音を鳴らす（2026/12/01 追加）／音が出ないときに原因を調べる3つの操作（2026/12/14 追加）
+  import { playTestTone, debugSwitchToPlayback, debugRebuildAndPlay, debugPlayWithAudioElement } from "#lib/audio.js";
 
   // 今の状態の一覧（[{ label, state }, ...]）
   let states = $state([]);
@@ -56,6 +61,11 @@
         <strong>音の記録（仮）</strong>
         <!-- 【仮】テスト音（2026/12/01 追加）。ボタンを押した処理の中で鳴らすので、ブラウザの決まりにも合う -->
         <button onclick={() => playTestTone()}>テスト音</button>
+        <!-- 【仮】音が出ないときに、どれで直るかを調べる3つのボタン（2026/12/14 追加）
+             押すと、操作をしたあとに自動でテスト音（audio要素は専用の音）が鳴る。押すたびに音が出るかを確かめる -->
+        <button onclick={() => debugSwitchToPlayback()}>再生用に切替</button>
+        <button onclick={() => debugRebuildAndPlay()}>作り直す</button>
+        <button onclick={() => debugPlayWithAudioElement()}>audioで鳴らす</button>
         <!-- 【仮】記録を消す（2026/12/01 追加） -->
         <button onclick={() => clearAudioLog()}>記録を消す</button>
         <button onclick={() => location.reload()}>読み込み直す</button>

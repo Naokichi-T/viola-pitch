@@ -24,6 +24,7 @@
 // （2026/11/23：1オクターブ上の候補も受け取れる detectPitchWithCandidate に変えた）
 import { detectPitchWithCandidate, calculateRms } from "./pitch.js";
 import { watchAudioContext, logResume, logAudioSession } from "./audioDebug.js"; // 【仮】音が鳴らなくなる原因を調べる記録（2026/12/01：iPad の音の設定の記録も追加）
+import { setAudioSessionType } from "./audio.js"; // iPad の音の設定を切り替える（2026/12/14：マイクのあとに音が出なくなるのを防ぐ手直し）
 
 // ===== マイクの音を調べるための設定値 =====
 
@@ -173,6 +174,10 @@ export async function startMicrophone(onPitch) {
   // 【仮】マイクを始める前の、iPad の音の設定を記録する（2026/12/01 追加）
   logAudioSession("マイク", "始める前");
 
+  // 【2026/12/14 追加】マイクを使う間は、音の設定を「再生と録音」にしておく（止めたあとに playback へ戻す前提の設定）
+  // iPad の Safari 以外（audioSession がない端末）では、何も起きない
+  setAudioSessionType("play-and-record", "マイクを始める前");
+
   const context = new AudioContext();
   watchAudioContext(context, "マイク"); // 【仮】状態の変化を記録する
   if (context.state === "suspended") {
@@ -196,6 +201,7 @@ export async function startMicrophone(onPitch) {
   } catch (error) {
     // 許可を拒否された場合や、マイクが見つからない場合はここに来る
     context.close(); // 先に作った土台は使わないので閉じる（iPad で音を拾わないのを直した手直し）
+    setAudioSessionType("playback", "マイクを始められなかった"); // 音の設定を再生用に戻す（2026/12/14 追加）
     // 画面にそのまま表示できるように、日本語のメッセージにして投げ直す
     if (error.name === "NotAllowedError") {
       throw new Error("マイクの使用が許可されませんでした。ブラウザの設定を確認してください。");
@@ -355,6 +361,11 @@ export function stopMicrophone() {
   if (audioContext !== null) {
     audioContext.close();
     audioContext = null;
+
+    // 【2026/12/14 追加】マイクを止めたら、音の設定を「再生用（playback）」に戻す
+    // iPad の Safari は、マイクのあとも「再生と録音」のまま残り、お手本の音が出なくなることがあるため。
+    // （playback は、マナーモードでも Web Audio の音が出る設定でもある）
+    setAudioSessionType("playback", "マイクを止めたあと");
 
     // 【仮】マイクを止めたあとの、iPad の音の設定を記録する（2026/12/01 追加）
     // （マイクを使っていないときにも stopMicrophone は呼ばれるので、実際に止めたときだけ記録する）
